@@ -1,110 +1,176 @@
 const express = require("express");
 const http = require("http");
-const path = require("path");
 const { Server } = require("socket.io");
+const path = require("path");
+const crypto = require("crypto");
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: process.env.ALLOWED_ORIGIN || "*" } });
-const PORT = process.env.PORT || 3000;
+const io = new Server(server, {
+  maxHttpBufferSize: 3e6
+});
 
-app.use(express.static(path.join(__dirname, "public")));
-app.get("/health", (_, res) => res.json({ ok: true }));
+app.use(express.static(__dirname));
 
-// In-memory MVP queue. For production, use Redis + persistent moderation storage.
-const waiting = [];
-const waitingModes = new Map();
+app.get("/", (req, res) => {
+  res.sendFile(path.join(__dirname, "index.html"));
+});
+
+app.get("/health", (req, res) => {
+  res.json({ status: "OK" });
+});
+
+let waitingUser = null;
+const rooms = new Map();
 const partners = new Map();
-const blockedPairs = new Set();
-const reports = [];
-const pairKey = (a,b) => [a,b].sort().join(":");
 
-function removeFromQueue(id) {
-  const i = waiting.indexOf(id);
-  if (i !== -1) waiting.splice(i, 1);
-  waitingModes.delete(id);
+function sendStatus(room) {
+  const unlocked = room.messageCount >= 20;
+
+  room.users.forEach(id => {
+    io.to(id).emit("chat-status", {
+      count: room.messageCount,
+      imageUnlocked: unlocked
+    });
+  });
 }
-function disconnectPair(id, reason="partner-left") {
-  const peer = partners.get(id);
+
+function disconnectFromRoom(id) {
+  const roomId = partners.get(id);
+  if (!roomId) return;
+
+  const room = rooms.get(roomId);
   partners.delete(id);
-  if (peer) {
-    partners.delete(peer);
-    io.to(peer).emit("partner-left", { reason });
-  }
-}
-function findPartner(id, mode="text") {
-  for (let i=0; i<waiting.length; i++) {
-    const candidate = waiting[i];
-    if (candidate === id) continue;
-    if (waitingModes.get(candidate) !== mode) continue;
-    if (blockedPairs.has(pairKey(id,candidate))) continue;
-    waiting.splice(i,1);
-    partners.set(id,candidate);
-    partners.set(candidate,id);
-    io.to(id).emit("matched", { mode:"random", initiator:id < candidate });
-    io.to(candidate).emit("matched", { mode:"random", initiator:candidate < id });
-    return true;
-  }
-  if (!waiting.includes(id)) waiting.push(id);
-  waitingModes.set(id, mode);
-  io.to(id).emit("searching");
-  return false;
+
+  if (!room) return;
+
+  room.users = room.users.filter(user => user !== id);
+
+  room.users.forEach(other => {
+    partners.delete(other);
+    io.to(other).emit("partner-left");
+  });
+
+  rooms.delete(roomId);
 }
 
 io.on("connection", socket => {
-  socket.on("find-partner", payload => {
-    disconnectPair(socket.id);
-    removeFromQueue(socket.id);
-    findPartner(socket.id, payload?.mode === "video" ? "video" : "text");
+
+  socket.on("find-partner", () => {
+    disconnectFromRoom(socket.id);
+
+    if (waitingUser && waitingUser !== socket.id) {
+      const other = waitingUser;
+      waitingUser = null;
+
+      const roomId = crypto.randomUUID();
+
+      const room = {
+        users: [socket.id, other],
+        messageCount: 0
+      };
+
+      rooms.set(roomId, room);
+      partners.set(socket.id, roomId);
+      partners.set(other, roomId);
+
+      socket.join(roomId);
+      io.sockets.sockets.get(other)?.join(roomId);
+
+      io.to(roomId).emit("partner-found");
+      sendStatus(room);
+
+    } else {
+      waitingUser = socket.id;
+      socket.emit("waiting");
+    }
   });
 
-  socket.on("text-message", payload => {
-    const peer = partners.get(socket.id);
-    const text = typeof payload?.text === "string" ? payload.text.trim().slice(0,1000) : "";
-    if (!peer || !text) return;
-    io.to(peer).emit("text-message", { text, from:"stranger", at:Date.now() });
-  });
+  socket.on("text-message", message => {
+    const roomId = partners.get(socket.id);
+    const room = rooms.get(roomId);
 
-  // WebRTC signaling relay. Media streams remain peer-to-peer.
-  for (const event of ["webrtc-offer","webrtc-answer","webrtc-ice"]) {
-    socket.on(event, payload => {
-      const peer = partners.get(socket.id);
-      if (peer) io.to(peer).emit(event, payload);
+    if (!room || !room.users.includes(socket.id)) return;
+    if (typeof message !== "string") return;
+
+    message = message.trim().slice(0, 2000);
+    if (!message) return;
+
+    room.messageCount++;
+
+    room.users.forEach(id => {
+      io.to(id).emit("new-message", {
+        sender: id === socket.id ? "You" : "Stranger",
+        message,
+        count: room.messageCount
+      });
     });
-  }
 
-  socket.on("next-partner", payload => {
-    disconnectPair(socket.id, "next");
-    removeFromQueue(socket.id);
-    findPartner(socket.id, payload?.mode === "video" ? "video" : "text");
+    sendStatus(room);
   });
 
-  socket.on("leave-chat", () => {
-    removeFromQueue(socket.id);
-    disconnectPair(socket.id);
+  socket.on("send-image", data => {
+    const roomId = partners.get(socket.id);
+    const room = rooms.get(roomId);
+
+    if (!room || room.messageCount < 20) {
+      socket.emit("image-error", "২০টি মেসেজের আগে ছবি পাঠানো যাবে না।");
+      return;
+    }
+
+    if (typeof data !== "string") return;
+    if (!data.startsWith("data:image/")) return;
+    if (data.length > 2e6) {
+      socket.emit("image-error", "ছবিটি ১.৫ MB-এর মধ্যে রাখুন।");
+      return;
+    }
+
+    room.users.forEach(id => {
+      io.to(id).emit("new-image", {
+        sender: id === socket.id ? "You" : "Stranger",
+        image: data
+      });
+    });
   });
 
-  socket.on("block-partner", () => {
-    const peer = partners.get(socket.id);
-    if (peer) blockedPairs.add(pairKey(socket.id,peer));
-    removeFromQueue(socket.id);
-    disconnectPair(socket.id, "blocked");
-    socket.emit("blocked");
+  socket.on("friend-request", () => {
+    const roomId = partners.get(socket.id);
+    const room = rooms.get(roomId);
+    if (!room) return;
+
+    const other = room.users.find(id => id !== socket.id);
+    if (other) {
+      io.to(other).emit("friend-request-received");
+      socket.emit("friend-request-sent");
+    }
   });
 
-  socket.on("report-partner", payload => {
-    const peer = partners.get(socket.id);
-    reports.push({ reporter:socket.id, reported:peer || null, reason:String(payload?.reason || "unspecified").slice(0,200), at:Date.now() });
-    removeFromQueue(socket.id);
-    disconnectPair(socket.id, "reported");
-    socket.emit("reported");
-    // Production: persist reports, rate-limit, review and suspend abusive accounts.
+  socket.on("friend-accept", () => {
+    const roomId = partners.get(socket.id);
+    const room = rooms.get(roomId);
+    if (!room) return;
+
+    const other = room.users.find(id => id !== socket.id);
+    if (other) {
+      io.to(other).emit("friend-request-accepted");
+      socket.emit("friend-request-accepted");
+    }
+  });
+
+  socket.on("next-partner", () => {
+    disconnectFromRoom(socket.id);
+    socket.emit("partner-left");
   });
 
   socket.on("disconnect", () => {
-    removeFromQueue(socket.id);
-    disconnectPair(socket.id);
+    if (waitingUser === socket.id) waitingUser = null;
+    disconnectFromRoom(socket.id);
   });
+
 });
 
-server.listen(PORT, () => console.log(`Two Strangers running on port ${PORT}`));
+const PORT = process.env.PORT || 3000;
+
+server.listen(PORT, () => {
+  console.log("Server running on port " + PORT);
+});
