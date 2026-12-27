@@ -39,7 +39,7 @@ function addImage(sender, image) {
 
   const img = document.createElement("img");
   img.src = image;
-  img.alt = "Shared photo";
+  img.alt = "পাঠানো ছবি";
 
   item.append(bold, img);
   $("chatLog").appendChild(item);
@@ -47,38 +47,27 @@ function addImage(sender, image) {
 
 function updateStatus(data) {
   imageUnlocked = data.imageUnlocked;
-  $("counter").textContent = `Messages: ${data.count}/20`;
+  $("counter").textContent = `মেসেজ: ${data.count}/২০`;
   $("imageButton").disabled = !imageUnlocked;
 
   $("status").textContent = imageUnlocked
-    ? "Photo sharing unlocked!"
+    ? "ছবি পাঠানোর সুবিধা চালু হয়েছে!"
     : `আর ${20 - data.count}টি মেসেজ হলে ছবি পাঠানো যাবে।`;
 }
 
-$("confirmAge").onclick = () => {
-  localStorage.setItem("ageConfirmed", "true");
-  $("ageModal").style.display = "none";
-};
-
-$("declineAge").onclick = () => {
-  $("ageModal").querySelector(".modal-box").innerHTML =
-    "<h2>Access unavailable</h2><p>This service is for adults aged 18 and over.</p>";
-};
-
-$("ageModal").style.display =
-  localStorage.getItem("ageConfirmed") === "true" ? "none" : "flex";
+// বয়স যাচাইয়ের কোনো ব্যবস্থা নেই।
 
 $("startBtn").onclick = () => {
   if (!$("profileName").value.trim() ||
       !$("profileUsername").value.trim() ||
       !$("profileGender").value) {
-    alert("আগে Profile পূরণ করে Save Profile চাপুন।");
+    alert("আগে প্রোফাইল পূরণ করে প্রোফাইল সংরক্ষণ করুন।");
     return;
   }
 
   $("chatLog").innerHTML = "";
   connected = false;
-  $("status").textContent = "Finding a stranger...";
+  $("status").textContent = "একজন অপরিচিত মানুষকে খোঁজা হচ্ছে...";
   socket.emit("find-partner");
 };
 
@@ -122,7 +111,7 @@ $("imageInput").onchange = () => {
   }
 
   if (file.size > 1.4 * 1024 * 1024) {
-    alert("ছবির সাইজ ১.৪ MB-এর কম হতে হবে।");
+    alert("ছবির আকার ১.৪ MB-এর কম হতে হবে।");
     return;
   }
 
@@ -137,12 +126,12 @@ $("imageInput").onchange = () => {
 };
 
 socket.on("waiting", () => {
-  $("status").textContent = "Waiting for another person...";
+  $("status").textContent = "অন্য একজনের জন্য অপেক্ষা করুন...";
 });
 
 socket.on("partner-found", () => {
   connected = true;
-  $("status").textContent = "Connected! Start chatting.";
+  $("status").textContent = "সংযুক্ত হয়েছেন! এখন চ্যাট করতে পারেন।";
   $("nextBtn").disabled = false;
   $("leaveBtn").disabled = false;
   $("blockBtn").disabled = false;
@@ -169,7 +158,7 @@ socket.on("partner-left", () => {
   $("leaveBtn").disabled = true;
   $("blockBtn").disabled = true;
   $("reportBtn").disabled = true;
-  $("status").textContent = "Partner left the chat.";
+  $("status").textContent = "অপরজন চ্যাট ছেড়ে চলে গেছেন।";
 });
 
 $("saveProfile").onclick = saveProfile;
@@ -184,7 +173,7 @@ function saveProfile() {
   };
 
   if (!profile.name || !profile.username || !profile.gender) {
-    alert("Name, Username ও Gender পূরণ করুন।");
+    alert("নাম, ইউজারনেম ও লিঙ্গ পূরণ করুন।");
     return;
   }
 
@@ -207,36 +196,35 @@ restoreProfile();
 
 $("copyUserId").onclick = () => {
   navigator.clipboard.writeText(myUserId)
-    .then(() => alert("User ID copied!"))
-    .catch(() => alert("Copy failed."));
+    .then(() => alert("ইউজার আইডি কপি হয়েছে!"))
+    .catch(() => alert("কপি করা যায়নি।"));
 };
 
 $("addFriend").onclick = () => {
   const id = $("friendUserId").value.trim();
-  if (!id) return alert("User ID লিখুন।");
+  if (!id) return alert("ইউজার আইডি লিখুন।");
 
   socket.emit("send-friend-request", id);
 };
 
 $("friendButton").onclick = () => {
-  if (!connected) return alert("আগে একজন Stranger-এর সঙ্গে যুক্ত হন।");
+  if (!connected) return alert("আগে একজন অপরিচিত মানুষের সঙ্গে যুক্ত হন।");
 
-  // Random stranger-এর User ID এখনো server থেকে পাঠানো হয় না।
-  alert("বন্ধুর User ID দিয়ে Dashboard থেকে Request পাঠান।");
+  alert("ড্যাশবোর্ড থেকে বন্ধুর ইউজার আইডি দিয়ে অনুরোধ পাঠান।");
 };
 
 socket.on("profile-saved", profile => {
   $("myName").textContent = profile.name;
   $("myUsername").textContent = "@" + profile.username;
   $("myGender").textContent = profile.gender;
-  $("myBio").textContent = profile.bio || "No bio";
+  $("myBio").textContent = profile.bio || "কোনো পরিচিতি নেই";
 });
 
 socket.on("my-friends", friends => {
   $("friendList").innerHTML = "";
 
   if (!friends.length) {
-    $("friendList").textContent = "No friends yet";
+    $("friendList").textContent = "এখনো কোনো বন্ধু নেই।";
     return;
   }
 
@@ -249,7 +237,7 @@ socket.on("my-friends", friends => {
       friend.name + " · " + friend.gender + " · " + friend.username;
 
     const remove = document.createElement("button");
-    remove.textContent = "Remove";
+    remove.textContent = "বন্ধু সরান";
     remove.onclick = () =>
       socket.emit("remove-friend", friend.userId);
 
@@ -262,7 +250,7 @@ socket.on("my-requests", requests => {
   $("requestList").innerHTML = "";
 
   if (!requests.length) {
-    $("requestList").textContent = "No new requests";
+    $("requestList").textContent = "নতুন কোনো অনুরোধ নেই।";
     return;
   }
 
@@ -274,12 +262,12 @@ socket.on("my-requests", requests => {
     name.textContent = person.name + " · " + person.gender;
 
     const accept = document.createElement("button");
-    accept.textContent = "Accept";
+    accept.textContent = "গ্রহণ করুন";
     accept.onclick = () =>
       socket.emit("accept-friend-request", person.userId);
 
     const reject = document.createElement("button");
-    reject.textContent = "Reject";
+    reject.textContent = "বাতিল করুন";
     reject.onclick = () =>
       socket.emit("reject-friend-request", person.userId);
 
@@ -289,11 +277,12 @@ socket.on("my-requests", requests => {
 });
 
 socket.on("friend-request-sent", () => {
-  alert("Friend Request sent!");
+  alert("বন্ধুত্বের অনুরোধ পাঠানো হয়েছে!");
 });
 
 socket.on("new-friend-request", person => {
-  alert(person.name + " sent you a Friend Request!");
+  alert(person.name + " আপনাকে বন্ধুত্বের অনুরোধ পাঠিয়েছেন!");
+
   socket.emit("save-profile", {
     userId: myUserId,
     name: localStorage.getItem("profileName") || "",
@@ -304,11 +293,11 @@ socket.on("new-friend-request", person => {
 });
 
 socket.on("friend-request-accepted", person => {
-  alert(person.name + " accepted your request!");
+  alert(person.name + " আপনার বন্ধুত্বের অনুরোধ গ্রহণ করেছেন!");
 });
 
 $("blockBtn").onclick = () => {
-  if (confirm("Block this partner?")) {
+  if (confirm("আপনি কি এই ব্যক্তিকে ব্লক করতে চান?")) {
     socket.emit("block-partner");
   }
 };
@@ -319,8 +308,6 @@ $("reportBtn").onclick = () => {
 
 socket.on("report-received", message => alert(message));
 
-// Register the profile after the socket reconnects.
-// Existing profiles can be restored on this device.
 socket.on("connect", () => {
   const name = localStorage.getItem("profileName");
   const username = localStorage.getItem("profileUsername");
