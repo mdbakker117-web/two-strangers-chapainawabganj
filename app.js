@@ -1,63 +1,168 @@
-const socket = io();
-const $ = id => document.getElementById(id);
-let mode = "text", matched = false, pc = null, localStream = null, ageOK = false;
-const config = { iceServers:[{urls:"stun:stun.l.google.com:19302"}] };
 
-$("year").textContent = new Date().getFullYear();
-$("ageModal").style.display = "grid";
-$("confirmAge").onclick = () => { ageOK=true; $("ageModal").style.display="none"; };
-$("declineAge").onclick = () => { $("ageModal").innerHTML='<div class="modal-box"><h2>Access unavailable</h2><p>This chat is for adults aged 18 and over.</p></div>'; };
-function status(s){ $("status").textContent=s; }
-function controls(on){ $("nextBtn").disabled=!on; $("leaveBtn").disabled=!on; $("blockBtn").disabled=!on; $("reportBtn").disabled=!on; }
-function clearVideos(){ $("remoteVideo").srcObject=null; $("remoteVideo").style.display="none"; $("localVideo").style.display="none"; }
-function showMode(){ $("composer").style.display=mode==="text"?"flex":"none"; $("chatLog").style.display=mode==="text"?"flex":"none"; $("placeholder").style.display="flex"; clearVideos(); }
-document.querySelectorAll(".mode").forEach(btn=>btn.onclick=async()=>{
-  if(matched) return;
-  mode=btn.dataset.mode;
-  document.querySelectorAll(".mode").forEach(x=>x.classList.toggle("active",x===btn));
-  showMode();
-  if(mode==="video"){ $("stageTitle").textContent="Video chat"; $("stageText").textContent="Your camera and microphone will be requested when you connect."; }
-  else { $("stageTitle").textContent="Your next hello is waiting."; $("stageText").textContent="Choose a chat mode and meet a random person from anywhere."; }
-});
-function addBubble(text,mine=false){const b=document.createElement("div");b.className="bubble"+(mine?" mine":"");b.textContent=text;$("chatLog").appendChild(b);$("chatLog").scrollTop=$("chatLog").scrollHeight;}
-$("startBtn").onclick=()=>{if(!ageOK)return; $("startBtn").disabled=true;status("Finding someone…");socket.emit("find-partner",{mode});};
-$("nextBtn").onclick=()=>{stopMedia();matched=false;controls(false);$("chatLog").innerHTML="";$("startBtn").disabled=true;status("Finding your next connection…");socket.emit("next-partner",{mode});};
-$("leaveBtn").onclick=()=>{socket.emit("leave-chat");stopMedia();matched=false;controls(false);$("startBtn").disabled=false;status("You left the chat.");$("placeholder").style.display="flex";};
-$("sendBtn").onclick=sendMessage;
-$("messageInput").addEventListener("keydown",e=>{if(e.key==="Enter")sendMessage();});
-function sendMessage(){const text=$("messageInput").value.trim();if(!text||!matched||mode!=="text")return;socket.emit("text-message",{text});addBubble(text,true);$("messageInput").value="";}
-$("blockBtn").onclick=()=>{if(confirm("Block this person and end the chat?")){socket.emit("block-partner");stopMedia();}};
-$("reportBtn").onclick=()=>{const reason=prompt("Why are you reporting this person?");if(reason){socket.emit("report-partner",{reason});stopMedia();}};
-socket.on("searching",()=>status("Looking for a stranger. Please wait…"));
-socket.on("matched",async(data)=>{
-  matched=true;controls(true);status("You’re connected. Say hello!");
-  $("placeholder").style.display=mode==="text"?"none":"none";
-  if(mode==="video") await startVideo(!!data?.initiator);
-});
-socket.on("text-message",data=>{if(mode==="text")addBubble(data.text,false);});
-socket.on("partner-left",()=>{matched=false;stopMedia();controls(false);$("startBtn").disabled=false;$("placeholder").style.display="flex";status("The other person left. Find someone new.");});
-socket.on("blocked",()=>{matched=false;controls(false);$("startBtn").disabled=false;status("Partner blocked.");$("placeholder").style.display="flex";});
-socket.on("reported",()=>{matched=false;controls(false);$("startBtn").disabled=false;status("Report submitted. Thank you for helping keep the community safe.");$("placeholder").style.display="flex";});
-async function startVideo(initiator=false){
-  try{
-    localStream=await navigator.mediaDevices.getUserMedia({video:true,audio:true});
-    $("localVideo").srcObject=localStream;$("localVideo").style.display="block";
-    $("remoteVideo").style.display="block";$("placeholder").style.display="none";
-    pc=new RTCPeerConnection(config);
-    localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
-    pc.ontrack=e=>{$("remoteVideo").srcObject=e.streams[0];};
-    pc.onicecandidate=e=>{if(e.candidate)socket.emit("webrtc-ice",e.candidate);};
-    // Server selects exactly one offerer for each matched pair.
-    if(initiator){
-      const offer=await pc.createOffer();await pc.setLocalDescription(offer);socket.emit("webrtc-offer",offer);
-    }
-  }catch(err){status("Camera/microphone unavailable. Allow permissions or switch to text chat.");}
+const socket = io();
+
+const status = document.getElementById("status");
+const messages = document.getElementById("messages");
+const messageInput = document.getElementById("messageInput");
+const sendButton = document.getElementById("sendButton");
+const findButton = document.getElementById("findButton");
+const imageInput = document.getElementById("imageInput");
+const imageButton = document.getElementById("imageButton");
+const friendButton = document.getElementById("friendButton");
+const acceptButton = document.getElementById("acceptButton");
+const counter = document.getElementById("counter");
+
+let imageUnlocked = false;
+let connected = false;
+
+function addMessage(sender, message) {
+  const item = document.createElement("div");
+  item.className = "message";
+  const heading = document.createElement("b");
+  heading.textContent = sender + ": ";
+  const content = document.createElement("span");
+  content.textContent = message;
+  item.append(heading, content);
+  messages.appendChild(item);
+  messages.scrollTop = messages.scrollHeight;
 }
-socket.on("webrtc-offer",async offer=>{
-  if(!pc) await startVideo(false);
-  if(pc){await pc.setRemoteDescription(offer);const answer=await pc.createAnswer();await pc.setLocalDescription(answer);socket.emit("webrtc-answer",answer);}
+
+function updateImageAccess(count, unlocked) {
+  imageUnlocked = unlocked;
+  counter.textContent = `মেসেজ: ${count}/20`;
+
+  imageButton.disabled = !unlocked;
+
+  if (unlocked) {
+    status.textContent = "ছবি পাঠানোর সুবিধা চালু হয়েছে!";
+  } else {
+    status.textContent = `ছবি পাঠাতে আরও ${20 - count}টি মেসেজ প্রয়োজন।`;
+  }
+}
+
+findButton.onclick = () => {
+  messages.innerHTML = "";
+  connected = false;
+  status.textContent = "অপরিচিত কাউকে খোঁজা হচ্ছে...";
+  socket.emit("find-partner");
+};
+
+sendButton.onclick = sendMessage;
+
+messageInput.addEventListener("keydown", event => {
+  if (event.key === "Enter") sendMessage();
 });
-socket.on("webrtc-answer",answer=>pc?.setRemoteDescription(answer));
-socket.on("webrtc-ice",candidate=>pc?.addIceCandidate(candidate).catch(()=>{}));
-function stopMedia(){if(pc){pc.close();pc=null;}if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}clearVideos();}
-window.addEventListener("beforeunload",()=>{socket.emit("leave-chat");stopMedia();});
+
+function sendMessage() {
+  const message = messageInput.value.trim();
+
+  if (!connected || !message) return;
+
+  socket.emit("text-message", message);
+  messageInput.value = "";
+}
+
+imageButton.onclick = () => {
+  if (!imageUnlocked) {
+    alert("২০টি মেসেজের আগে ছবি পাঠানো যাবে না।");
+    return;
+  }
+  imageInput.click();
+};
+
+imageInput.onchange = () => {
+  const file = imageInput.files[0];
+  if (!file) return;
+
+  if (file.size > 1.5 * 1024 * 1024) {
+    alert("ছবির সাইজ ১.৫ MB-এর কম হতে হবে।");
+    imageInput.value = "";
+    return;
+  }
+
+  if (!file.type.startsWith("image/")) {
+    alert("শুধু ছবি পাঠানো যাবে।");
+    imageInput.value = "";
+    return;
+  }
+
+  const reader = new FileReader();
+
+  reader.onload = () => {
+    socket.emit("send-image", reader.result);
+  };
+
+  reader.readAsDataURL(file);
+  imageInput.value = "";
+};
+
+friendButton.onclick = () => {
+  socket.emit("friend-request");
+};
+
+acceptButton.onclick = () => {
+  socket.emit("friend-accept");
+};
+
+socket.on("waiting", () => {
+  status.textContent = "অন্য কাউকে খোঁজা হচ্ছে...";
+});
+
+socket.on("partner-found", () => {
+  connected = true;
+  status.textContent = "একজন Stranger যুক্ত হয়েছে। কথা শুরু করো!";
+});
+
+socket.on("chat-status", data => {
+  updateImageAccess(data.count, data.imageUnlocked);
+});
+
+socket.on("new-message", data => {
+  addMessage(data.sender, data.message);
+});
+
+socket.on("new-image", data => {
+  const item = document.createElement("div");
+  item.className = "message";
+
+  const title = document.createElement("b");
+  title.textContent = data.sender + ": ";
+
+  const img = document.createElement("img");
+  img.src = data.image;
+  img.alt = "Shared image";
+  img.style.maxWidth = "220px";
+  img.style.display = "block";
+
+  item.append(title, img);
+  messages.appendChild(item);
+});
+
+socket.on("image-error", message => {
+  alert(message);
+});
+
+socket.on("friend-request-received", () => {
+  status.textContent = "তোমার কাছে Friend Request এসেছে!";
+  acceptButton.hidden = false;
+});
+
+socket.on("friend-request-sent", () => {
+  status.textContent = "Friend Request পাঠানো হয়েছে।";
+});
+
+socket.on("friend-request-accepted", () => {
+  status.textContent = "Friend Request গ্রহণ করা হয়েছে!";
+  acceptButton.hidden = true;
+});
+
+socket.on("partner-left", () => {
+  connected = false;
+  imageUnlocked = false;
+  imageButton.disabled = true;
+  acceptButton.hidden = true;
+  status.textContent = "অপর ব্যক্তি চ্যাট ছেড়ে চলে গেছেন।";
+});
+
+imageButton.disabled = true;
+acceptButton.hidden = true;
