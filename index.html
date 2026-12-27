@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Meet someone new from anywhere in the world. Random text and video chat.">
+  <title>Two Strangers Chapainawabganj</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#"><span class="mark"><i></i><b></b></span><span>Two Strangers <small>CHAPAINAWABGANJ</small></span></a>
+    <div class="top-actions"><span class="online-dot"></span><span id="onlineLabel">Meet the world</span></div>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="eyebrow"><span></span> ONE WORLD. TWO STRANGERS.</div>
+      <h1>A new connection<br><em>starts here.</em></h1>
+      <p>Say hello to someone you haven’t met yet. Make a new friend, share a story, and discover a different corner of the world.</p>
+    </section>
+    <section class="chat-card">
+      <div class="card-head"><div><span class="live-indicator"></span> RANDOM CONNECTION</div><span class="privacy">PRIVATE • ONE TO ONE</span></div>
+      <div class="mode-switch">
+        <button class="mode active" data-mode="text">▤ <span>Text chat</span></button>
+        <button class="mode" data-mode="video">▣ <span>Video chat</span></button>
+      </div>
+      <div class="stage" id="stage">
+        <div class="stage-placeholder" id="placeholder">
+          <div class="orbit"><span>?</span></div>
+          <h2 id="stageTitle">Your next hello is waiting.</h2>
+          <p id="stageText">Choose a chat mode and meet a random person from anywhere.</p>
+        </div>
+        <video id="remoteVideo" autoplay playsinline></video>
+        <video id="localVideo" autoplay muted playsinline></video>
+        <div class="chat-log" id="chatLog" aria-live="polite"></div>
+      </div>
+      <div class="status" id="status" role="status">Ready when you are</div>
+      <div class="composer" id="composer">
+        <input id="messageInput" maxlength="1000" placeholder="Write a friendly message…" autocomplete="off">
+        <button id="sendBtn" aria-label="Send message">➤</button>
+      </div>
+      <div class="controls">
+        <button class="primary" id="startBtn">Find a stranger <span>→</span></button>
+        <button class="secondary" id="nextBtn" disabled>Next person</button>
+        <button class="icon-btn" id="leaveBtn" title="Leave chat" disabled>✕</button>
+      </div>
+      <div class="safety-row"><span>🛡️</span> Be kind. Never share passwords, financial details, or your home address.</div>
+    </section>
+    <section class="bottom-info">
+      <div><b>🌍</b><strong>Worldwide</strong><span>Meet people across borders</span></div>
+      <div><b>💬</b><strong>Simple conversations</strong><span>No complicated profile needed</span></div>
+      <div><b>🔒</b><strong>Your privacy matters</strong><span>Choose when to connect or leave</span></div>
+    </section>
+    <section class="rules">
+      <h3>Community safety</h3>
+      <p>For adults aged 18 and over. Be respectful and do not share personal information. You can skip, block, or report a partner. Video chat requires camera and microphone permission. Never record or share another person’s video without their consent.</p>
+      <div class="safety-actions"><button id="blockBtn" disabled>Block partner</button><button id="reportBtn" disabled>Report partner</button></div>
+    </section>
+  </main>
+  <footer>© <span id="year"></span> Two Strangers Chapainawabganj · Built for respectful connections</footer>
+  <div class="modal" id="ageModal">
+    <div class="modal-box"><div class="modal-icon">18+</div><h2>Before you enter</h2><p>This service is intended for adults aged 18 and over. By continuing, you confirm that you are at least 18 and agree to treat others respectfully.</p><button id="confirmAge" class="primary">I’m 18 or older</button><button id="declineAge" class="plain">I’m under 18</button></div>
+  </div>
+  <script src="/socket.io/socket.io.js"></script><script src="app.js"></script>
+</body></html>
